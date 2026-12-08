@@ -30,7 +30,8 @@ For detailed documentation, visit: [EduMate Docs](https://suyash-sketch-edu-mate
 
 ### Prerequisites
 
-- Python 3.10+
+- Python 3.12
+- uv package manager
 - Node.js 18+
 - PostgreSQL
 - Redis
@@ -38,20 +39,87 @@ For detailed documentation, visit: [EduMate Docs](https://suyash-sketch-edu-mate
 
 ### Backend
 
-```bash path=null start=null
-# Create and activate a virtual environment
-python -m venv .venv
-source .venv/bin/activate
+### Start Containers
 
-# Install dependencies
-pip install -r requirements.txt
+```bash
+mkdir ~/postgresdb ~/qdrant ~/valkey
+
+cd ~/postgresdb
+
+inside docker-compose.yml:
+
+services:
+  db:
+    image: postgres:18
+    container_name: postgres-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: edumate_user
+      POSTGRES_PASSWORD: edumate_pass
+      POSTGRES_DB: edumate
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres_data:/var/lib/postgresql
+
+docker compose up -d
+
+cd ~/qdrant
+
+inside docker-compose.yml:
+
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    ports:
+      - "6333:6333" # REST + WebUI
+      - "6334:6334" #gRPC
+    volumes:
+      - ./qdrant_data:/qdrant/storage
+    restart: unless-stopped
+
+
+docker compose up -d
+
+cd ~/valkey
+
+inside docker-compose.yml:
+
+services:
+  valkey:
+    image: valkey/valkey:latest
+    container_name: valkey
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./valkey_data:/data
+
+docker compose up -d
+```
+
+```bash
+# Connect to the PostgreSQL database
+docker exec -it postgres-dev psql -U edumate_user -d edumate
+```
+
+```bash path=null start=null
+# Install the Dependencies and Activate a virtual environment
+cd backend
+uv sync
+source .venv/bin/activate
 
 # Set up environment variables
 cp .env.example .env
 # Add your GEMINI_API_KEY and database credentials to .env
 
+# Initialize the database
+cd backend/app/db
+python database.py
+
 # Start the server
-python -m backend.main
+uv run uvicorn main:app --reload --port 8000
 ```
 
 ### Frontend
@@ -62,18 +130,6 @@ npm install
 npm run dev
 ```
 
-### Start Containers
-
-```bash
-cd ~/postgresdb
-docker compose up -d
-
-cd ~/qdrant  
-docker compose up -d
-
-cd ~/valkey
-docker compose up -d
-```
 
 ### Start llama cpp servers
 

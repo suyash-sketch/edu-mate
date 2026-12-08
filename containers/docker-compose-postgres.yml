@@ -4,7 +4,9 @@ services:
     container_name: postgres-dev
     restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: suyash1305
+      POSTGRES_USER: edumate_user
+      POSTGRES_PASSWORD: edumate_pass
+      POSTGRES_DB: edumate
     ports:
       - "5432:5432"
     volumes:

@@ -142,7 +142,7 @@ Example commands using `llama-server` (adjust `-m`, `--device`, `-ngl`, and thre
 
 ```bash
 # Terminal A — Embeddings server (port 8081)
-llama-server \
+llama serve \
   -hf Qwen/Qwen3-Embedding-0.6B-GGUF:Q8_0 \
   --embeddings \
   --pooling last \
@@ -159,7 +159,7 @@ llama-server \
 # Terminal B — Chat / Reasoning LLM server (port 8080)
 cd ~/miniproject/llama-cpp-turboquant
 ./build/bin/llama-server \
-  -m /path/to/your/model.gguf \
+  -m "/run/media/suyashk13/New Volume/gemma-unified/gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf" \
   --device CUDA0 \
   -ngl 50 \
   -fa on \

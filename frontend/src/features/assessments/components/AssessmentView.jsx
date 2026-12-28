@@ -310,11 +310,20 @@ const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' 
                             {viewMode === 'answer' && (
                                 <div className="mt-5 pt-4 border-t border-white/[0.08]">
                                     <p className="text-xs font-semibold uppercase tracking-wider text-emerald-400 mb-2">
-                                        Model Answer
+                                        Key Answer Points
                                     </p>
-                                    <p className="text-sm text-white/70 leading-relaxed whitespace-pre-wrap">
-                                        {typeof item.model_answer === 'string' && item.model_answer ? item.model_answer : 'No model answer was provided.'}
-                                    </p>
+
+                                    {Array.isArray(item.answer_points) && item.answer_points.length > 0 ? (
+                                        <ul className="list-disc pl-5 space-y-2 text-sm text-white/70 leading-relaxed">
+                                            {item.answer_points.map((point, pointIndex) => (
+                                                <li key={pointIndex}>{point}</li>
+                                            ))}
+                                        </ul>
+                                    ) : (
+                                        <p className="text-sm text-white/50">
+                                            No answer points were provided.
+                                        </p>
+                                    )}
 
                                     {typeof item.explanation === 'string' && item.explanation && (
                                         <div className="mt-4">

@@ -352,10 +352,32 @@ export async function downloadAnswerKeyDocx(mcqs = [], subjectiveQuestions = [])
                 ),
                 para(
                     [
-                        new TextRun({ text: 'Model Answer:  ', bold: true, size: 20, color: EMERALD, font: 'Calibri' }),
-                        new TextRun({ text: item.model_answer, size: 20, color: GRAY_D, font: 'Calibri' }),
+                        new TextRun({
+                            text: 'Key Answer Points',
+                            bold: true,
+                            size: 20,
+                            color: EMERALD,
+                            font: 'Calibri',
+                        }),
                     ],
-                    { spacing: { before: 80, after: 60 }, indent: { left: convertInchesToTwip(0.1) } },
+                    { spacing: { before: 80, after: 60 } },
+                ),
+
+                ...(Array.isArray(item.answer_points) ? item.answer_points : []).map(point =>
+                    para(
+                        [
+                            new TextRun({
+                                text: point,
+                                size: 20,
+                                color: GRAY_D,
+                                font: 'Calibri',
+                            }),
+                        ],
+                        {
+                            bullet: { level: 0 },
+                            spacing: { after: 60 },
+                        },
+                    )
                 ),
             );
 

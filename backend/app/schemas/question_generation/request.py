@@ -30,15 +30,10 @@ class BloomCounts(BaseModel):
             "create": self.create,
         }
 
-
-class GenerationRequest(BaseModel):
-    query: str = Field(min_length=1)
-    collection_name: str = Field(min_length=1)
-    source_job_id: str = Field(min_length=1)
-
+class ModuleRequest(BaseModel):
+    module_name: str = Field(min_length=1)
     mcq_count: int = Field(default=0, ge=0)
     subjective_count: int = Field(default=0, ge=0)
-
     blooms: BloomCounts
 
     @property
@@ -59,3 +54,14 @@ class GenerationRequest(BaseModel):
             )
 
         return self
+
+class GenerationRequest(BaseModel):
+    query: str = Field(min_length=1)
+    collection_name: str = Field(min_length=1)
+    source_job_id: str = Field(min_length=1)
+
+    modules: list[ModuleRequest] = Field(min_length=1)
+
+    @property
+    def total_questions(self) -> int:
+        return sum(module.total_questions for module in self.modules)

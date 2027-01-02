@@ -33,38 +33,15 @@ export default function AppShell() {
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
   }, [location.pathname, location.key]);
 
+  const assessment = useAssessmentGenerator();
+
   const {
     appState,
-    collectionName,
-    chapterName,
-    setChapterName,
-    bloomsLevels,
-    mcqCount,
-    subjectiveCount,
-    totalQuestions,
-    bloomTotal,
-    countsMatch,
-    assessmentData,
-    error,
-    loadingMessage,
     isProcessingFile,
     selectedFiles,
-    setSelectedFiles,
-    uploadStatus,
-    chunkingJobId,
-    chunkingProgress,
-    generationJobId,
-    generationStatus,
-    saveStatus,
-    adjustLevel,
-    adjustQuestionCount,
     applyAssessmentTemplate,
-    handleFilesChange,
-    handleFileUpload,
-    handleGenerate,
-    handleRegenerate,
     resetAssessment,
-  } = useAssessmentGenerator();
+  } = assessment;
 
   useEffect(() => {
     const shouldWarn = isProcessingFile || appState === 'GENERATING' || selectedFiles.length > 0;
@@ -117,38 +94,11 @@ export default function AppShell() {
             {activeNav === 'dashboard' && <DashboardHomePage key="dashboard-home" />}
             {activeNav === 'create' && (
               <AssessmentErrorBoundary key="assessment-render-boundary">
-              <DashboardPage
-                key="dashboard-page"
-                appState={appState}
-                collectionName={collectionName}
-                handleFilesChange={handleFilesChange}
-                chapterName={chapterName}
-                setChapterName={setChapterName}
-                bloomsLevels={bloomsLevels}
-                totalQuestions={totalQuestions}
-                adjustLevel={adjustLevel}
-                mcqCount={mcqCount}
-                subjectiveCount={subjectiveCount}
-                bloomTotal={bloomTotal}
-                countsMatch={countsMatch}
-                adjustQuestionCount={adjustQuestionCount}
-                isProcessingFile={isProcessingFile}
-                uploadStatus={uploadStatus}
-                chunkingJobId={chunkingJobId}
-                chunkingProgress={chunkingProgress}
-                generationJobId={generationJobId}
-                generationStatus={generationStatus}
-                saveStatus={saveStatus}
-                selectedFiles={selectedFiles}
-                setSelectedFiles={setSelectedFiles}
-                handleFileUpload={handleFileUpload}
-                handleGenerate={handleGenerate}
-                assessmentData={assessmentData}
-                resetApp={resetApp}
-                handleRegenerate={handleRegenerate}
-                error={error}
-                loadingMessage={loadingMessage}
-              />
+                <DashboardPage
+                  key="dashboard-page"
+                  {...assessment}
+                  resetAssessment={resetApp}
+                />
               </AssessmentErrorBoundary>
             )}
 

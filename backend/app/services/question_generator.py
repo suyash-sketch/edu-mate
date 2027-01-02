@@ -8,6 +8,8 @@ from app.schemas.question_generation.subjective import SubjectiveOutput
 from app.services.prompts import build_mcq_prompt, build_subjective_prompt
 from langchain_openai import OpenAIEmbeddings
 from langchain_ollama import OllamaEmbeddings
+from qdrant_client import models
+
 load_dotenv()
 
 BLOOM_LEVELS = (
@@ -123,24 +125,39 @@ def allocate_bloom_counts(
 def retrieve_context(
     user_query: str,
     collection_name: str,
+    module_name: str,
     top_k: int = 5,
 ) -> str | None:
+
     vector_db = _vector_db(collection_name)
+
+    # Create the metadata filter
+    chapter_filter = models.Filter(
+        must=[
+            models.FieldCondition(
+                key="metadata.chapter_title",
+                match=models.MatchValue(value=module_name),
+            )
+        ]
+    )
+
+    # Perform similarity search
     search_results = vector_db.similarity_search(
-        query=user_query,
+        query=f"{module_name}. {user_query}",
         k=top_k,
+        filter=chapter_filter,
     )
 
     if not search_results:
-        print("No search result from vector DB.")
         return None
 
     context_blocks = []
 
+    # Combine retrieved text
     for result in search_results:
         block = (
             "--- ADMIN METADATA (DO NOT MENTION IN OUTPUT) ---\n"
-            f"Source: {result.metadata.get('source', 'Unknown')}\n"
+            f"Chapter: {result.metadata.get('chapter_title', 'Unknown')}\n"
             f"Page: {result.metadata.get('page_label', 'Unknown')}\n"
             "--- EDUCATIONAL CONTENT ---\n"
             f"{result.page_content}\n"
@@ -176,9 +193,10 @@ def format_bloom_requirements(bloom_counts: dict[str, int]) -> str:
     )
 
 
-def generate_assessment(
+def generate_module_questions(
     user_query: str,
     collection_name: str,
+    module_name: str,
     mcq_count: int,
     subjective_count: int,
     blooms: dict[str, int],
@@ -193,16 +211,19 @@ def generate_assessment(
     context = retrieve_context(
         user_query=user_query,
         collection_name=collection_name,
+        module_name=module_name,
         top_k=top_k,
     )
 
     if context is None:
-        return None
+        raise ValueError(f"No indexed content found for module '{module_name}'.")
 
     result = {
         "mcqs": [],
         "subjective_questions": [],
     }
+
+    module_query = f"Module: {module_name}\nInstructions: {user_query}"
 
     if mcq_count > 0:
         mcq_prompt = build_mcq_prompt(
@@ -210,8 +231,17 @@ def generate_assessment(
             blooms_requirements=format_bloom_requirements(mcq_blooms),
         )
 
+        mcq_prompt += f"""
+
+        STRICT QUESTION COUNT:
+        - Generate exactly {mcq_count} MCQs.
+        - Follow the Bloom's distribution specified above.
+        - Do not generate additional questions or examples.
+        - Number questions starting from 1.
+        """
+
         mcq_result = generate_structured_response(
-            user_query=user_query,
+            user_query=module_query,
             system_prompt=mcq_prompt,
             response_schema=MCQOutput,
         )
@@ -230,8 +260,17 @@ def generate_assessment(
             blooms_requirements=format_bloom_requirements(subjective_blooms),
         )
 
+        subjective_prompt += f"""
+
+        STRICT QUESTION COUNT:
+        - Generate exactly {subjective_count} subjective questions.
+        - Follow the Bloom's distribution specified above.
+        - Do not generate additional questions or examples.
+        - Number questions starting from 1.
+        """
+
         subjective_result = generate_structured_response(
-            user_query=user_query,
+            user_query=module_query,
             system_prompt=subjective_prompt,
             response_schema=SubjectiveOutput,
         )
@@ -249,3 +288,30 @@ def generate_assessment(
             )
 
     return result
+
+
+def generate_assessment(
+    user_query: str,
+    collection_name: str,
+    modules: list[dict],
+    top_k: int = 5,
+):
+    assessment = {"modules": []}
+
+    for module in modules:
+        result = generate_module_questions(
+            user_query=user_query,
+            collection_name=collection_name,
+            module_name=module["module_name"],
+            mcq_count=module["mcq_count"],
+            subjective_count=module["subjective_count"],
+            blooms=module["blooms"],
+            top_k=top_k,
+        )
+
+        assessment["modules"].append({
+            "module_name": module["module_name"],
+            **result,
+        })
+
+    return assessment

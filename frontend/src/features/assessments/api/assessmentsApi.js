@@ -12,7 +12,10 @@ export const uploadFile = async (token, files, signal) => {
   const response = await axios.post(
     `${API_BASE_URL}/chunking`,
     formData,
-    { headers: authHeaders(token), signal }
+    {
+      headers: authHeaders(token),
+      signal,
+    }
   );
 
   return response.data;
@@ -44,9 +47,7 @@ export const generateMixedAssessment = async ({
   sourceJobId,
   query,
   collectionName,
-  mcqCount,
-  subjectiveCount,
-  blooms,
+  modules,
   signal,
 }) => {
   const response = await axios.post(
@@ -55,9 +56,7 @@ export const generateMixedAssessment = async ({
       query,
       collection_name: collectionName,
       source_job_id: sourceJobId,
-      mcq_count: mcqCount,
-      subjective_count: subjectiveCount,
-      blooms,
+      modules,
     },
     { headers: authHeaders(token), signal },
   );

@@ -16,30 +16,63 @@ from app.schemas import (
 router = APIRouter()
 
 _QUESTION_ROWS_SQL = """
-SELECT a.id AS assessment_id, a.chapter_name, a.created_at,
-       'mcq'::text AS question_type, item.ordinality::integer AS question_index,
-       item.value AS question_data
-FROM assessments AS a
-CROSS JOIN LATERAL jsonb_array_elements(
-    CASE WHEN jsonb_typeof(a.content_json -> 'mcqs') = 'array'
-         THEN a.content_json -> 'mcqs' ELSE '[]'::jsonb END
-) WITH ORDINALITY AS item(value, ordinality)
-WHERE a.user_id = :user_id
-UNION ALL
-SELECT a.id AS assessment_id, a.chapter_name, a.created_at,
-       'subjective'::text AS question_type, item.ordinality::integer AS question_index,
-       item.value AS question_data
-FROM assessments AS a
-CROSS JOIN LATERAL jsonb_array_elements(
-    CASE
-      WHEN jsonb_typeof(a.content_json -> 'subjective_questions') = 'array'
-        THEN a.content_json -> 'subjective_questions'
-      WHEN jsonb_typeof(a.content_json -> 'subjecive_questions') = 'array'
-        THEN a.content_json -> 'subjecive_questions'
-      ELSE '[]'::jsonb
-    END
-) WITH ORDINALITY AS item(value, ordinality)
-WHERE a.user_id = :user_id
+WITH sources AS (
+    SELECT
+        a.id AS assessment_id,
+        a.chapter_name,
+        a.created_at,
+        m.ordinality::integer AS module_index,
+        COALESCE(m.value ->> 'module_name', a.chapter_name) AS module_name,
+        m.value AS module_data
+    FROM assessments AS a
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE
+            WHEN jsonb_typeof(a.content_json -> 'modules') = 'array'
+                THEN a.content_json -> 'modules'
+            ELSE jsonb_build_array(a.content_json)
+        END
+    ) WITH ORDINALITY AS m(value, ordinality)
+    WHERE a.user_id = :user_id
+)
+SELECT
+    s.assessment_id,
+    s.chapter_name,
+    s.created_at,
+    s.module_index,
+    s.module_name,
+    q.question_type,
+    q.question_index,
+    q.question_data
+FROM sources AS s
+CROSS JOIN LATERAL (
+    SELECT
+        'mcq'::text AS question_type,
+        item.ordinality::integer AS question_index,
+        item.value AS question_data
+    FROM jsonb_array_elements(
+        CASE
+            WHEN jsonb_typeof(s.module_data -> 'mcqs') = 'array'
+                THEN s.module_data -> 'mcqs'
+            ELSE '[]'::jsonb
+        END
+    ) WITH ORDINALITY AS item(value, ordinality)
+
+    UNION ALL
+
+    SELECT
+        'subjective'::text AS question_type,
+        item.ordinality::integer AS question_index,
+        item.value AS question_data
+    FROM jsonb_array_elements(
+        CASE
+            WHEN jsonb_typeof(s.module_data -> 'subjective_questions') = 'array'
+                THEN s.module_data -> 'subjective_questions'
+            WHEN jsonb_typeof(s.module_data -> 'subjecive_questions') = 'array'
+                THEN s.module_data -> 'subjecive_questions'
+            ELSE '[]'::jsonb
+        END
+    ) WITH ORDINALITY AS item(value, ordinality)
+) AS q
 """
 
 _QUESTION_TEXT_FILTER = "jsonb_typeof(q.question_data -> 'question') = 'string' AND NULLIF(BTRIM(q.question_data ->> 'question'), '') IS NOT NULL"
@@ -66,8 +99,26 @@ def save_assessment(
 def _count_questions(content_json) -> int:
     if not isinstance(content_json, dict):
         return 0
-    subjective = content_json.get("subjective_questions") or content_json.get("subjecive_questions", [])
-    return len(content_json.get('mcqs', [])) + len(subjective)
+
+    modules = content_json.get("modules")
+
+    if isinstance(modules, list):
+        return sum(
+            _count_questions(module)
+            for module in modules
+        )
+
+    mcqs = content_json.get("mcqs", [])
+    subjective = content_json.get(
+        "subjective_questions",
+        content_json.get("subjecive_questions", []),
+    )
+
+    return (
+        len(mcqs) if isinstance(mcqs, list) else 0
+    ) + (
+        len(subjective) if isinstance(subjective, list) else 0
+    )
 
 
 # ─── Get assessments History ─────────────
@@ -126,7 +177,11 @@ def get_question_bank(
     if assessment_id is not None:
         filters.append('q.assessment_id = :assessment_id')
     if search:
-        filters.append("(q.question_data ->> 'question' ILIKE :search OR COALESCE(q.chapter_name, '') ILIKE :search)")
+        filters.append(
+            "(q.question_data ->> 'question' ILIKE :search "
+            "OR COALESCE(q.chapter_name, '') ILIKE :search "
+            "OR COALESCE(q.module_name, '') ILIKE :search)"
+        )
     where_sql = ' AND '.join(filters)
     cte_sql = f'WITH question_rows AS ({_QUESTION_ROWS_SQL})'
 
@@ -143,9 +198,11 @@ def get_question_bank(
     rows = db.execute(
         text(
             f"{cte_sql} SELECT q.assessment_id, q.chapter_name, q.created_at, "
+            "q.module_index, q.module_name, "
             "q.question_type, q.question_index, q.question_data "
             f"FROM question_rows AS q WHERE {where_sql} "
-            'ORDER BY q.created_at DESC, q.assessment_id DESC, q.question_type, q.question_index '
+            'ORDER BY q.created_at DESC, q.assessment_id DESC, '
+            'q.module_index, q.question_type, q.question_index '
             'LIMIT :limit OFFSET :offset'
         ),
         {**params, 'limit': page_size, 'offset': (page - 1) * page_size},
@@ -167,7 +224,8 @@ def get_question_bank(
         if not isinstance(correct_answer, (str, int, float)):
             correct_answer = None
         questions.append({
-            'id': f"{row['assessment_id']}:{question_type_value}:{question_index}",
+            'id': f"{row['assessment_id']}:{row['module_index']}:{question_type_value}:{question_index}",
+            'module_name': row['module_name'],
             'assessment_id': row['assessment_id'],
             'topic': row['chapter_name'] or 'Untitled assessment',
             'created_at': row['created_at'],
@@ -179,6 +237,11 @@ def get_question_bank(
             'correct_answer': correct_answer if question_type_value == 'mcq' else None,
             'model_answer': data.get('model_answer') if question_type_value == 'subjective' and isinstance(data.get('model_answer'), str) else None,
             'explanation': explanation if isinstance(explanation, str) else None,
+            'answer_points': (
+                data.get('answer_points', [])
+                if question_type_value == 'subjective'
+                else []
+            ),
         })
 
     available = db.execute(

@@ -432,6 +432,207 @@ export async function downloadAnswerKeyDocx(mcqs = [], subjectiveQuestions = [])
     saveAs(blob, 'EduMate_Answer_Key.docx');
 }
 
+async function downloadModuleAssessmentDocx(modules, answerKey = false) {
+    const title = answerKey ? 'Answer Key' : 'Question Paper';
+    const children = [];
+
+    children.push(
+        shadedPara(
+            [new TextRun({
+                text: `EduMate — ${title}`,
+                bold: true,
+                size: 32,
+                color: WHITE,
+                font: 'Calibri',
+            })],
+            answerKey ? EMERALD : INDIGO,
+        )
+    );
+
+    const total = modules.reduce(
+        (sum, module) =>
+            sum +
+            (module.mcqs?.length || 0) +
+            (module.subjective_questions?.length || 0),
+        0,
+    );
+
+    children.push(
+        para(
+            [new TextRun({
+                text: `Total Questions: ${total}`,
+                size: 22,
+                color: GRAY_M,
+            })],
+            { spacing: { before: 120, after: 160 } },
+        )
+    );
+
+    modules.forEach((module, index) => {
+        children.push(
+            shadedPara(
+                [new TextRun({
+                    text: `Module ${index + 1} — ${module.module_name}`,
+                    bold: true,
+                    size: 26,
+                    color: WHITE,
+                })],
+                answerKey ? '047857' : '3730A3',
+            )
+        );
+
+        const mcqs = module.mcqs || [];
+        const subjective = module.subjective_questions || [];
+
+        if (mcqs.length) {
+            children.push(
+                para(
+                    [new TextRun({
+                        text: 'Multiple Choice Questions',
+                        bold: true,
+                        size: 24,
+                    })],
+                    { spacing: { before: 160, after: 80 } },
+                )
+            );
+
+            mcqs.forEach((question, questionIndex) => {
+                children.push(
+                    para(
+                        [new TextRun({
+                            text: `Q${questionIndex + 1}. ${question.question}`,
+                            bold: true,
+                            size: 22,
+                            color: GRAY_D,
+                        })],
+                        { spacing: { before: 100, after: 80 } },
+                    )
+                );
+
+                (question.answer_options || []).forEach((option, i) => {
+                    children.push(
+                        para(
+                            [new TextRun({
+                                text: `${String.fromCharCode(65 + i)}) ${option}`,
+                                size: 20,
+                                color: GRAY_M,
+                            })],
+                            { indent: { left: convertInchesToTwip(0.25) } },
+                        )
+                    );
+                });
+
+                if (answerKey) {
+                    children.push(
+                        para(
+                            [new TextRun({
+                                text: `Correct Answer: ${question.correct_answer || ''}`,
+                                bold: true,
+                                color: EMERALD,
+                            })],
+                            { spacing: { before: 80, after: 60 } },
+                        )
+                    );
+
+                    const explanation =
+                        question.explanation || question.explaination;
+
+                    if (explanation) {
+                        children.push(
+                            para([new TextRun({
+                                text: `Explanation: ${explanation}`,
+                                size: 20,
+                                color: GRAY_M,
+                            })])
+                        );
+                    }
+                }
+
+                children.push(hrPara());
+            });
+        }
+
+        if (subjective.length) {
+            children.push(
+                para(
+                    [new TextRun({
+                        text: 'Subjective Questions',
+                        bold: true,
+                        size: 24,
+                    })],
+                    { spacing: { before: 160, after: 80 } },
+                )
+            );
+
+            subjective.forEach((question, questionIndex) => {
+                children.push(
+                    para(
+                        [new TextRun({
+                            text: `Q${questionIndex + 1}. ${question.question}`,
+                            bold: true,
+                            size: 22,
+                            color: GRAY_D,
+                        })],
+                        { spacing: { before: 100, after: 80 } },
+                    )
+                );
+
+                if (answerKey) {
+                    children.push(
+                        para([new TextRun({
+                            text: 'Key Answer Points',
+                            bold: true,
+                            color: EMERALD,
+                        })])
+                    );
+
+                    (question.answer_points || []).forEach(point => {
+                        children.push(
+                            para(
+                                [new TextRun({ text: point, size: 20 })],
+                                { bullet: { level: 0 } },
+                            )
+                        );
+                    });
+
+                    if (question.explanation) {
+                        children.push(
+                            para([new TextRun({
+                                text: `Explanation: ${question.explanation}`,
+                                size: 20,
+                                color: GRAY_M,
+                            })])
+                        );
+                    }
+                }
+
+                children.push(hrPara());
+            });
+        }
+    });
+
+    const doc = new Document({
+        sections: [{ children }],
+    });
+
+    const blob = await Packer.toBlob(doc);
+
+    saveAs(
+        blob,
+        answerKey
+            ? 'EduMate_Answer_Key.docx'
+            : 'EduMate_Question_Paper.docx',
+    );
+}
+
+export const downloadModuleQuestionPaper = modules =>
+    downloadModuleAssessmentDocx(modules, false);
+
+export const downloadModuleAnswerKey = modules =>
+    downloadModuleAssessmentDocx(modules, true);
+
+
+
 // Backwards compatibility aliases
 export const downloadSubjectiveQuestionDocx = (subjectiveQuestions) => downloadQuestionDocx([], subjectiveQuestions);
 export const downloadSubjectiveAnswerKeyDocx = (subjectiveQuestions) => downloadAnswerKeyDocx([], subjectiveQuestions);

@@ -3,6 +3,10 @@ import { motion as Motion } from 'framer-motion';
 import { Check, FileText, Key, ChevronDown, ChevronUp, Brain, Download } from 'lucide-react';
 import clsx from 'clsx';
 import { downloadQuestionDocx, downloadAnswerKeyDocx } from '../libs/exportDocx';
+import {
+    downloadModuleQuestionPaper,
+    downloadModuleAnswerKey,
+} from '../libs/exportDocx';
 
 // ─── Bloom's badge styles (website only — dark glass theme) ──────────────────
 const BLOOMS_BADGE_STYLES = {
@@ -16,7 +20,7 @@ const BLOOMS_BADGE_STYLES = {
 const questionNumber = (value, fallback) => typeof value === 'string' || typeof value === 'number' ? value : fallback;
 
 // ─── Component ────────────────────────────────────────────────────────────────
-const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' }) => {
+const ModuleAssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' }) => {
     const [viewMode, setViewMode] = useState('question');
     const [expandedExplanations, setExpandedExplanations] = useState({});
     const [downloading, setDownloading] = useState(false);
@@ -143,7 +147,7 @@ const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' 
                             className="assessment-results-download"
                         >
                             <Download size={15} />
-                            {downloading ? 'Generating…' : 'Download Question Paper (.docx)'}
+                            {downloading ? 'Generating…' : 'Download Module Question Paper (.docx)'}
                         </button>
                     ) : (
                         <button
@@ -152,7 +156,7 @@ const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' 
                             className="assessment-results-download is-answer-download"
                         >
                             <Download size={15} />
-                            {downloading ? 'Generating…' : 'Download Answer Key (.docx)'}
+                            {downloading ? 'Generating…' : 'Download Module Answer Key (.docx)'}
                         </button>
                     )}
                 </div>
@@ -351,6 +355,93 @@ const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' 
                     );
                 })}
             </Motion.div>
+        </div>
+    );
+};
+
+const AssessmentView = ({ assessmentData, chapterName = '', saveStatus = 'idle' }) => {
+    const modules = assessmentData?.modules;
+    const [downloadMessage, setDownloadMessage] = useState('');
+    const [downloading, setDownloading] = useState(false);
+
+    const downloadAssessment = async answerKey => {
+        setDownloading(true);
+        setDownloadMessage('');
+
+        try {
+            if (answerKey) {
+                await downloadModuleAnswerKey(assessmentData.modules);
+            } else {
+                await downloadModuleQuestionPaper(assessmentData.modules);
+            }
+
+            setDownloadMessage('Document prepared.');
+        } catch (error) {
+            setDownloadMessage('Download failed. Please try again.');
+        } finally {
+            setDownloading(false);
+        }
+    };
+
+    if (!Array.isArray(modules) || modules.length === 0) {
+        return (
+            <div className="assessment-empty-state" role="status">
+                <h3>No modules were returned</h3>
+                <p>Generate an assessment to view its questions.</p>
+            </div>
+        );
+    }
+
+    return (
+        <div className="w-full space-y-6">
+            {saveStatus !== 'idle' && (
+                <p role="status" aria-live="polite">
+                    {saveStatus === 'saving'
+                        ? 'Saving assessment…'
+                        : saveStatus === 'saved'
+                            ? 'Assessment saved.'
+                            : 'Assessment could not be saved.'}
+                </p>
+            )}
+
+            <div className="assessment-results-actions">
+                <button
+                    type="button"
+                    className="assessment-results-download"
+                    disabled={downloading}
+                    onClick={() => downloadAssessment(false)}
+                >
+                    Download Complete Question Paper
+                </button>
+
+                <button
+                    type="button"
+                    className="assessment-results-download is-answer-download"
+                    disabled={downloading}
+                    onClick={() => downloadAssessment(true)}
+                >
+                    Download Complete Answer Key
+                </button>
+            </div>
+
+            {downloadMessage && <p role="status">{downloadMessage}</p>}
+
+            {modules.map((module, index) => (
+                <section key={`${module.module_name}-${index}`}>
+                    <h2 className="text-xl font-semibold mb-4">
+                        Module {index + 1} — {module.module_name}
+                    </h2>
+
+                    <ModuleAssessmentView
+                        chapterName={module.module_name}
+                        assessmentData={{
+                            mcqs: module.mcqs,
+                            subjective_questions: module.subjective_questions,
+                        }}
+                        saveStatus="idle"
+                    />
+                </section>
+            ))}
         </div>
     );
 };

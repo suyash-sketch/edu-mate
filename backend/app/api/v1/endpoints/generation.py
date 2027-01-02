@@ -1,8 +1,7 @@
 import os
 import uuid
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile, HTTPException
-
+from fastapi import APIRouter, Depends, File, Query, UploadFile, HTTPException, Form
 from app.schemas.question_generation.request import GenerationRequest
 from app.core.security import get_current_user
 from app.models import User
@@ -34,49 +33,76 @@ def _owned_collection(source_job_id: str, collection_name: str, current_user: Us
         raise HTTPException(status_code=409, detail="The source documents are not ready for assessment generation.")
     return source_job
 
-@router.post('/chunking')
+@router.post("/chunking")
 def chunking(
-        files: list[UploadFile] = File(default=[], description="Upload one or more PDFs to be chunked/indexed"),
-        current_user: User = Depends(get_current_user),
+    files: list[UploadFile] = File(default=[]),
+    module_names: list[str] = Form(
+        default=[],
+        description="Optional module name for each PDF, in the same order",
+    ),
+    current_user: User = Depends(get_current_user),
 ):
-    collection_name = f"edu_mate_{uuid.uuid4().hex}" # Every indexing request receives a unique collection name
-
-    if files:
-        save_paths = []
-
-        for file in files:
-            if not file.filename:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Filename is required."
-                )
-            filename = (file.filename or "upload.pdf").replace("\\", "_").replace("/", "_")
-            if not filename.lower().endswith(".pdf"):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Only PDF files are allowed."
-                )
-        for file in files:
-            filename = (file.filename or "upload.pdf").replace("\\", "_").replace("/", "_")
-            save_path = os.path.join(UPLOADS_DIR, f"{uuid.uuid4().hex}_{filename}") # A unique identifier is added to the filename to prevent filename collisions.
-
-            with open(save_path, "wb") as f:
-                f.write(file.file.read())
-            
-            save_paths.append(save_path)
-
-        job = queue.enqueue_call(
-            func=chunk,
-            args=(save_paths, collection_name),
-            timeout=600,
-            meta={"owner_id": current_user.id, "kind": "indexing", "collection_name": collection_name},
+    if not files:
+        raise HTTPException(
+            status_code=400,
+            detail="Provide at least one PDF file.",
         )
-        return {"status": "queued", "job_id": job.id, "collection_name": collection_name}
 
-    raise HTTPException(
-        status_code=400,
-        detail="Provide at least one PDF file."
+    if module_names and len(module_names) != len(files):
+        raise HTTPException(
+            status_code=400,
+            detail="Provide one module name per PDF, or omit module names.",
+        )
+
+    # Validate all files before saving any of them
+    for file in files:
+        if not file.filename:
+            raise HTTPException(
+                status_code=400,
+                detail="Filename is required.",
+            )
+
+        if not file.filename.lower().endswith(".pdf"):
+            raise HTTPException(
+                status_code=400,
+                detail="Only PDF files are allowed.",
+            )
+
+    collection_name = f"edu_mate_{uuid.uuid4().hex}"
+    save_paths = []
+    module_mapping = {}
+
+    for index, file in enumerate(files):
+        filename = (file.filename or "upload.pdf").replace("\\", "_").replace("/", "_")
+
+        save_path = os.path.join(
+            UPLOADS_DIR,
+            f"{uuid.uuid4().hex}_{filename}",
+        )
+
+        with open(save_path, "wb") as f:
+            f.write(file.file.read())
+
+        save_paths.append(save_path)
+        if module_names and module_names[index].strip():
+            module_mapping[save_path] = module_names[index].strip()
+
+    job = queue.enqueue_call(
+        func=chunk,
+        args=(save_paths, collection_name, module_mapping),
+        timeout=600,
+        meta={
+            "owner_id": current_user.id,
+            "kind": "indexing",
+            "collection_name": collection_name,
+        },
     )
+
+    return {
+        "status": "queued",
+        "job_id": job.id,
+        "collection_name": collection_name,
+    }
 
 @router.get('/chunking/status')
 def chunking_status(job_id: str = Query(...), current_user: User = Depends(get_current_user)):
@@ -116,26 +142,36 @@ def chat(
     return { "status" : "queued", "job_id" : job.id }
 
 @router.post("/generate")
-def generate_assessment_job(body: GenerationRequest, current_user: User = Depends(get_current_user)):
-    _owned_collection(body.source_job_id, body.collection_name, current_user)
+def generate_assessment_job(
+    body: GenerationRequest,
+    current_user: User = Depends(get_current_user),
+):
+    _owned_collection(
+        body.source_job_id,
+        body.collection_name,
+        current_user,
+    )
+
     job = queue.enqueue_call(
         func=generate_assessment,
         kwargs={
             "user_query": body.query,
             "collection_name": body.collection_name,
-            "mcq_count": body.mcq_count,
-            "subjective_count": body.subjective_count,
-            "blooms": body.blooms.as_dict(),
+            "modules": [
+                module.model_dump() for module in body.modules
+            ],
         },
         timeout=900,
-        meta={"owner_id": current_user.id, "kind": "generation"},
+        meta={
+            "owner_id": current_user.id,
+            "kind": "generation",
+        },
     )
 
     return {
         "status": "queued",
         "job_id": job.id,
-        "mcq_count": body.mcq_count,
-        "subjective_count": body.subjective_count,
+        "total_questions": body.total_questions,
     }
 
 @router.get('/job_status')

@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import glob
 from pathlib import Path
@@ -53,32 +54,194 @@ def _display_filename(path):
         return name[33:]
     return name
 
+# Function for reading the pdf bookmarks along with the page boundaries
+def extract_chapters(pdf_path):
+    reader = PdfReader(str(pdf_path))
+    chapters = []
 
-def load_all(pdfs, total_pages=None, report_page=None):
+    for item in reader.outline or []: # reader.outline -> Reads the bookmark structure
+        if isinstance(item, list):
+            continue
+
+        page_index = reader.get_destination_page_number(item) # Gets the actual zero-based PDF page index
+
+        if page_index is not None and page_index >= 0:
+            chapters.append({
+                "chapter_title": item.title.strip(), # item.title -> Gets the bookmark name
+                "start_page": page_index,
+            })
+
+    chapters.sort(key=lambda chapter: chapter["start_page"])
+
+    for i, chapter in enumerate(chapters):
+        chapter["end_page"] = (
+            chapters[i + 1]["start_page"]
+            if i + 1 < len(chapters)
+            else len(reader.pages)
+        )
+
+    return chapters
+
+# Read chapter names and printed page ranges
+def extract_toc_chapters(pdf_path):
+    reader = PdfReader(str(pdf_path))
+    entries = []
+
+    # Search the first 15 pages for a contents table
+    pattern = re.compile(
+        r"^\s*(\d{1,2})\s+(.+?)\s+(\d+)\s*[-]\s*(\d+)\s*$"
+    )
+
+    for page in reader.pages[:15]:
+        text = page.extract_text() or ""
+
+        for line in text.splitlines():
+            match = pattern.match(line)
+
+            if match:
+                number, title, start, end = match.groups()
+                entries.append({
+                    "number": int(number),
+                    "chapter_title": title.strip(),
+                    "printed_start": int(start),
+                    "printed_end": int(end),
+                })
+
+    if not entries:
+        return []
+
+    return entries
+
+# Convert printed page numbers to PDF indices
+def map_toc_to_pdf(pdf_path, entries):
+    if not entries:
+        return []
+
+    reader = PdfReader(str(pdf_path))
+    first = entries[0]
+
+    title_pattern = r"\s+".join(
+        re.escape(word) for word in first["chapter_title"].split()
+    )
+
+    heading_pattern = re.compile(
+        rf"^\s*{first['number']}\s*\.\s*{title_pattern}\b",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+    offset = None
+
+    # Find the first chapter's actual opening page
+    for pdf_index, page in enumerate(reader.pages[:30]):
+        text = page.extract_text() or ""
+
+        if heading_pattern.search(text):
+            offset = pdf_index - first["printed_start"]
+            break
+
+    if offset is None:
+        return []
+
+    chapters = []
+
+    for entry in entries:
+        start = entry["printed_start"] + offset
+        end = entry["printed_end"] + offset + 1
+
+        if not 0 <= start < end <= len(reader.pages):
+            return []
+
+        chapters.append({
+            "chapter_title": entry["chapter_title"],
+            "start_page": start,
+            "end_page": end,
+        })
+
+    return chapters
+
+# Identify which chapter owns a page
+def find_page_chapter(page_number: int, chapters: list[dict]):
+    for chapter in chapters:
+        if chapter["start_page"] <= page_number < chapter["end_page"]:
+            return chapter["chapter_title"]
+
+    return None
+
+# Choose the detection method
+def detect_chapters(pdf_path):
+    entries = extract_toc_chapters(pdf_path)
+
+    # Cover bookmarks can be misleading, so check against the TOC.
+    if len(entries) >= 2:
+        chapters = map_toc_to_pdf(pdf_path, entries)
+
+        if chapters:
+            return chapters
+
+    return extract_chapters(pdf_path)
+
+# PDF containing one module
+def load_all(pdfs, module_mapping=None, total_pages=None, report_page=None):
     docs = []
     pages_processed = 0
+
     for pdf in pdfs:
+        assigned_module = (module_mapping or {}).get(str(pdf))
+
+        if assigned_module:
+            chapters = []
+        else:
+            chapters = detect_chapters(pdf)
+
+        # Fallback for PDFs without detected chapters
+        fallback_title = Path(_display_filename(pdf)).stem
+
         try:
-            print("Loading ", pdf)
+            print("Loading", pdf)
             loader = PyPDFLoader(str(pdf))
             loaded_count = 0
+
             for d in loader.lazy_load():
                 d.metadata = d.metadata or {}
-                d.metadata['source'] = str(pdf) # The source of every document is already preserved in its metadata. Beneficial for module-wise question generation in future
+                d.metadata["source"] = str(pdf)
+                page_number = d.metadata["page"]
+
+                if assigned_module:
+                    d.metadata["chapter_title"] = assigned_module
+
+                elif chapters:
+                    chapter_title = find_page_chapter(
+                        page_number, chapters
+                    )
+
+                    if chapter_title:
+                        d.metadata["chapter_title"] = chapter_title
+
+                else:
+                    # When no chapter boundaries are detected, assign the title to every page
+                    d.metadata["chapter_title"] = fallback_title
+
                 docs.append(d)
                 loaded_count += 1
                 pages_processed += 1
+
                 if report_page:
-                    report_page(pages_processed, total_pages, _display_filename(pdf))
+                    report_page(
+                        pages_processed,
+                        total_pages,
+                        _display_filename(pdf),
+                    )
+
             if not loaded_count:
-                print(f"Warning: {pdf} loaded 0 pages (no extractable text).", file=sys.stderr)
+                raise ValueError(f"No pages could be loaded from {pdf}.")
+
         except Exception as e:
-            print(f"Error Loading {pdf}: {e}", file=sys.stderr)
+            raise RuntimeError(f"Error loading {pdf}") from e
 
     return docs, pages_processed
 
 
-def chunk(doc_path, collection_name: str):
+def chunk(doc_path, collection_name: str, module_mapping: dict[str, str] | None = None,):
 
     job = get_current_job()
 
@@ -91,8 +254,7 @@ def chunk(doc_path, collection_name: str):
 
     pdf_paths = find_pdfs(doc_path)
     if not pdf_paths:
-        print("No PDFs found..", file=sys.stderr)
-        sys.exit(1)
+        raise ValueError("No PDFs found.")
 
     page_counts = []
     try:
@@ -114,7 +276,18 @@ def chunk(doc_path, collection_name: str):
             current_file=current_file,
         )
 
-    docs, pages_processed = load_all(pdf_paths, total_pages, report_page)
+    normalized_mapping = {
+        str(Path(path).resolve()): name.strip()
+        for path, name in (module_mapping or {}).items()
+        if name.strip()
+    }
+
+    docs, pages_processed = load_all(
+        pdf_paths,
+        module_mapping=normalized_mapping,
+        total_pages=total_pages,
+        report_page=report_page,
+    )
     print(f"Loaded {len(docs)} documents (pages). Splitting documents into chunks....")
     if not docs:
         raise ValueError("No readable PDF pages were found.")
@@ -129,6 +302,8 @@ def chunk(doc_path, collection_name: str):
         chunk_overlap = 500
     )
     chunks = text_splitter.split_documents(documents=docs)
+    if not chunks:
+        raise ValueError("No extractable text found in the uploaded PDFs.")
     report_progress("indexing_chunks", pages_processed=pages_processed, total_pages=total_pages, percentage=pages_percentage, total_chunks=len(chunks), indexed_chunks=None, current_file=None)
 
 
@@ -163,6 +338,12 @@ def chunk(doc_path, collection_name: str):
 
     chunk_counts = Counter(doc.metadata['source'] for doc in chunks)
 
+    chapter_titles = list(dict.fromkeys(
+        doc.metadata["chapter_title"]
+        for doc in chunks
+        if doc.metadata.get("chapter_title")
+    ))
+
     return {
         "stored": True,
         "chunks": len(chunks),
@@ -174,4 +355,22 @@ def chunk(doc_path, collection_name: str):
         "collection_name": collection_name,
         "pages_processed": pages_processed,
         "total_pages": total_pages,
+        "chapter_titles": chapter_titles,
     }
+
+if __name__ == "__main__":
+    pdf_path = "/mnt/d/Books/XII Chemistry State Board.pdf"
+
+    docs, _ = load_all([pdf_path])
+
+    for doc in docs:
+        if doc.metadata["page"] in [10, 37, 56, 72, 99]:
+            print(
+                doc.metadata["page"],
+                doc.metadata.get("chapter_title"),
+            )
+
+    # chapters = extract_chapters("/mnt/d/Books/A-Course-in-Machine-Learning.pdf")
+
+    # for chapter in chapters:
+    #     print(chapter)

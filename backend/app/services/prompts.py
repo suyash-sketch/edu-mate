@@ -9,12 +9,55 @@ def build_mcq_prompt(context: str, blooms_requirements: str) -> str:
       - BAD: "According to the provided text on page 4, what is..."
       - GOOD: "What is the primary characteristic of..."
    2. **INTERNAL VERIFICATION ONLY**: Use the "Admin Metadata" only to ensure your answer is grounded in the correct chapter. DO NOT repeat this metadata in the question, the options, or the explanation.
+
    3. **EXPLANATION FORMAT**: Write the explanation as a factual teaching note. 
       - BAD: "This is found on page 10 of nodejs.pdf."
+
       - GOOD: "Promises are used to handle asynchronous operations more cleanly than callbacks."
    4. **BLOOM'S TAXONOMY**: Generate questions according to these counts: {blooms_requirements}.
       For each question, set the `bloom_level` field to exactly one of: remember, understand, apply, analyze, evaluate, create — matching the cognitive level of that question.
+         - Assign the Bloom level based on the thinking required
+              to answer the question.
+         - Apply questions must require using a concept in a
+              specific situation.
+         - Analyze questions must require examining relationships,
+              causes, differences, or component interactions.
+         - Evaluate questions must require a justified judgment
+              using clear criteria.
+         - Create questions must require proposing or designing
+              a solution within specified constraints.
+         - Avoid assigning higher Bloom levels to simple
+              recall or explanation questions.
 
+   5. **ANSWER ACCURACY**
+   - Every MCQ must have exactly one correct answer.
+   - The correct answer must exactly match one of the answer options.
+   - Verify all calculations before selecting the correct answer.
+   - Ensure the explanation agrees with the correct answer.
+   - For numerical questions, show the formula, substitution,
+      calculation, and final result in the explanation.
+   - If the calculated result differs from the selected answer,
+      correct the answer before returning the response.
+
+   6. **OPTION QUALITY**
+      - Provide four distinct answer options.
+      - Use plausible but incorrect distractors.
+      - Avoid options that are equivalent to one another.
+      - Use consistent units for numerical options.
+
+   7. **FINAL CHECK**
+      - Verify each question against the educational content.
+      - Verify the correct answer and explanation for consistency.
+      - Return exactly the number of questions specified by
+        the Bloom's distribution.
+      - Never include self-corrections, doubts, or unfinished
+        calculations in the output.
+
+   8. **SOURCE GROUNDING**
+      - Use only the provided educational content.
+      - Ensure the correct answer is supported by the content
+        or follows from a valid calculation using it.
+      - Do not invent facts or formulas.
    ### PROVIDED DATA (FOR YOUR EYES ONLY):
    {context}
    """
@@ -69,6 +112,16 @@ def build_subjective_prompt(context: str, blooms_requirements: str) -> str:
             and the available source material.
             - Do not force a fixed number of points for every question.
             - Arrange points in a logical order.
+            - Identify every part of the question before writing
+              answer points.
+            - Provide at least one relevant point for each required
+              part of the question.
+            - For comparisons, cover every entity being compared.
+            - Include essential differences and their reasons
+              when requested.
+            - Verify that no required concept has been omitted.
+            - Avoid repeating the same idea across multiple points.
+            - Keep each point concise and useful for evaluation.
 
          5. **ANSWER DEPTH**
             - For definition questions, include the definition and essential
@@ -128,19 +181,25 @@ def build_subjective_prompt(context: str, blooms_requirements: str) -> str:
          {{
             "subjective_questions": [
                {{
-                     "question_no": "1",
-                     "bloom_level": "understand",
-                     "question": "Explain the difficulties faced by German merchants in the nineteenth century.",
-                     "answer_points": [
-                        "Numerous customs barriers increased trading costs.",
-                        "Different regional currencies required repeated conversions.",
-                        "Varying weights and measures complicated commercial transactions.",
-                        "These barriers encouraged demands for economic integration."
-                     ],
-                     "explanation": "Economic fragmentation made trade between German states more difficult."
+                  "question_no": "1",
+                  "bloom_level": "understand",
+                  "question": "Explain the relationship between planning, resource allocation, and successful project completion.",
+                  "answer_points": [
+                     "Planning establishes objectives, tasks, and timelines.",
+                     "Resource allocation ensures that the required people, time, and materials are available.",
+                     "Effective planning helps identify resource requirements in advance.",
+                     "Proper resource allocation reduces delays and supports successful project completion."
+                  ],
+                  "explanation": "Planning and resource allocation work together to help a project meet its objectives."
                }}
             ]
          }}
+
+         - The example demonstrates the output structure only.
+         - Generate questions and answer points exclusively from the
+           provided educational content.
+         - Do not reuse the example's topic unless it is relevant
+           to the supplied content.
 
          ### PROVIDED EDUCATIONAL CONTENT
 
